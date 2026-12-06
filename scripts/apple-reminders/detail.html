@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import to Apple Reminders</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 0; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p, ul { margin: 6px 0; }
+  table { border-collapse: collapse; margin: 6px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 3px 14px 3px 0; }
+  code { font-family: ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, .18); padding: 1px 4px; border-radius: 4px; }
+  .warn { border-left: 3px solid #d8892f; padding: 4px 10px; background: rgba(216, 137, 47, .12); }
+</style>
+</head>
+<body>
+<h2>What it does</h2>
+<p>Adds the saved entry to a list of the Reminders app. The title of the entry is the reminder. Its body and its tags are the notes of the reminder, and the tags are written as hashtags in the last line, for example <code>#work #good-mood</code>. An entry without a title uses the first line of its body as the title.</p>
+<p>An entry with neither a title nor a body is <i>skipped</i>.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>The <code>reminders</code> command-line tool, which this script calls. Install it once with <code>brew install keith/formulae/reminders-cli</code> (<a href="https://github.com/keith/reminders-cli">keith/reminders-cli</a>, MIT licence). There is no AppleScript in this script.</li>
+  <li>Permission to use Reminders. macOS may ask for it the first time; answer Allow. If a step fails with "grant reminders access", or with "stopped with exit status ... and said nothing", look at System Settings, Privacy &amp; Security, Reminders. To check that the tool works at all, run <code>reminders show-lists</code> in Terminal.</li>
+</ul>
+
+<h2>Arguments</h2>
+<p>The flow <b>Save to Reminders</b> declares them; set their values on its step in Moodiy. All are optional.</p>
+<table>
+  <tr><td><code>list</code> (text)</td><td>The list to add to. <code>Moodiy</code> when it is not set.</td></tr>
+  <tr><td><code>source</code> (text)</td><td>The account that gets the list when the list has to be created. The flow sets <code>iCloud</code>. The tool wants to be told, because Reminders has several sources on most Macs (Birthdays and Subscribed Calendars count as sources). A source of that name that does not exist is asked again without one: that makes the list when there is only one source, and otherwise the step fails and names the sources there are.</td></tr>
+  <tr><td><code>create_missing</code> (yes or no)</td><td>Create the list when it does not exist. On when it is not set. When it is off, a missing list fails the step.</td></tr>
+  <tr><td><code>include_tags</code> (yes or no)</td><td>Write the tags into the notes. On when it is not set.</td></tr>
+</table>
+
+<h2>Good to know</h2>
+<ul>
+  <li>Attachments are not imported. Reminders gives a program no way to attach a file.</li>
+  <li>The tags are plain text. Reminders gives a program no way to set its own tags.</li>
+  <li>Notes of more than 200,000 characters are cut.</li>
+  <li>Every run adds a new reminder, so saving an entry again adds another one.</li>
+</ul>
+
+<h2>Files and programs</h2>
+<p>It only reads the request that Moodiy sends, and it writes no file. It calls <code>reminders</code> (<code>add</code>, and <code>new-list</code> when the list is missing and allowed) and the macOS tools <code>plutil</code>, <code>sed</code>, <code>tr</code> and <code>paste</code>.</p>
+<p class="warn"><b>Runs outside Moodiy's sandbox.</b> It is a Unix script, so it can do anything your account can do. This one only talks to the <code>reminders</code> tool. Read the file before you install it.</p>
+</body>
+</html>

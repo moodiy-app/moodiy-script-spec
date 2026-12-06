@@ -1,0 +1,323 @@
+#!/usr/bin/osascript -l JavaScript
+//
+// Moodiy Script Protocol v1: imports the entry into the Notes app.
+//
+// This is JXA (JavaScript for Automation), which macOS runs with `osascript -l JavaScript`; there is
+// no AppleScript in it. The request arrives as JSON on stdin and the answer leaves as one envelope on
+// stdout. console.log writes a line into the run log (stderr). Notes is not contacted before the
+// request and the arguments have been checked.
+//
+// The title of the entry is the first line of the note, as a heading. Then comes the body, and last
+// the tags as #hashtags, because Notes gives a program no way to set its own tags. The files of the
+// entry are attached to the note.
+//
+// Arguments of the step, all optional (the flow "Save to Notes" declares them):
+//   folder          the folder to add the note to; "Moodiy" when it is not given
+//   account         the Notes account that has the folder (for example iCloud or On My Mac);
+//                   the default account of Notes when it is not given
+//   create_missing  create the folder when it does not exist; true when it is not given
+//   include_tags    write the tags as #hashtags into the note; true when it is not given
+//   attach_files    attach the files of the entry to the note; true when it is not given
+
+ObjC.import("Foundation");
+ObjC.import("stdlib");
+
+const TITLE_LIMIT = 100;
+const SHORT_LIMIT = 60;
+
+// ---- the request, the answer and the exit status ----
+
+function readInput() {
+    const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+    return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || "";
+}
+
+function writeOutput(text) {
+    $.NSFileHandle.fileHandleWithStandardOutput.writeData($(text + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
+}
+
+function exitWith(status) {
+    $.exit(status);
+}
+
+function fileExists(path) {
+    return $.NSFileManager.defaultManager.fileExistsAtPath(path);
+}
+
+function answer(fields) {
+    writeOutput(JSON.stringify(Object.assign({ protocol: 1 }, fields)));
+}
+
+// Ends the step with an error: the reason goes into the run log and, for the notification, into the envelope.
+function fail(message) {
+    console.log(message);
+    answer({ status: "error", message: message });
+    exitWith(1);
+}
+
+// ---- what the entry and the arguments say ----
+
+function messageOf(error) {
+    return String(error && error.message ? error.message : error).replace(/^(Error: )+/, "").trim();
+}
+
+// Runs one part of the work. An error comes out with the name of that part, and a refused Apple event
+// (-1743, "not authorized") with the way out.
+function step(label, work) {
+    try {
+        return work();
+    } catch (error) {
+        const text = messageOf(error);
+        const hint = /\(-1743\)/.test(text) ? " Allow it in System Settings > Privacy & Security > Automation, then run the flow again." : "";
+        throw new Error(label + " failed: " + text + hint);
+    }
+}
+
+function textArgument(args, name, fallback) {
+    const value = args[name];
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+}
+
+function flagArgument(args, name, fallback) {
+    return typeof args[name] === "boolean" ? args[name] : fallback;
+}
+
+function shorten(text, limit) {
+    const letters = Array.from(text);
+    return letters.length > limit ? letters.slice(0, limit).join("") + "…" : text;
+}
+
+// The title of the entry or, without one, the first line of its body. A body that is only that one
+// short line is the title already, so the note would repeat it and it is left out.
+function titleOf(entry) {
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const given = typeof entry.title === "string" ? entry.title.replace(/[\r\n]+/g, " ").trim() : "";
+
+    if (given !== "") {
+        return { title: given, body: content };
+    }
+
+    const first = content.split(/\r?\n/).map(line => line.trim()).find(line => line !== "");
+
+    if (first === undefined) {
+        return { title: "", body: content };
+    }
+
+    if (Array.from(first).length > TITLE_LIMIT) {
+        return { title: shorten(first, TITLE_LIMIT), body: content };
+    }
+
+    return { title: first, body: content.trim() === first ? "" : content };
+}
+
+// The tags as hashtags: spaces become hyphens, a leading # is dropped, empty tags are left out.
+function hashtags(tags) {
+    if (!Array.isArray(tags)) {
+        return "";
+    }
+
+    return tags
+        .map(tag => String(tag).trim().replace(/^#+/, "").replace(/\s+/g, "-"))
+        .filter(tag => tag !== "")
+        .map(tag => "#" + tag)
+        .join(" ");
+}
+
+function filesOf(entry) {
+    const list = Array.isArray(entry.attachments) ? entry.attachments : [];
+
+    return list
+        .filter(item => item && typeof item.path === "string" && item.path !== "")
+        .map(item => ({ path: item.path, name: typeof item.name === "string" && item.name !== "" ? item.name : item.path.split("/").pop() }));
+}
+
+// ---- the body of the note ----
+
+function escapeHTML(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// HTML drops a run of spaces to one, so every space that starts a line or follows a space is kept as
+// a non-breaking one, and a tab is four of them.
+function keepSpaces(escaped) {
+    let kept = "";
+    let before = "\n";
+
+    for (const letter of escaped.replace(/\t/g, "    ")) {
+        kept += letter === " " && (before === " " || before === "\n") ? "&nbsp;" : letter;
+        before = letter;
+    }
+
+    return kept;
+}
+
+function paragraph(line) {
+    return line.trim() === "" ? "<div><br></div>" : "<div>" + keepSpaces(escapeHTML(line)) + "</div>";
+}
+
+// The title as a heading, a paragraph for every line of the body, and the tags in a last line.
+function noteHTML(title, body, tagLine) {
+    const parts = ["<div><h1>" + escapeHTML(title) + "</h1></div>"];
+
+    if (body !== "") {
+        body.split(/\r?\n/).forEach(line => parts.push(paragraph(line)));
+    }
+
+    if (tagLine !== "") {
+        parts.push("<div><br></div>", paragraph(tagLine));
+    }
+
+    return parts.join("");
+}
+
+// ---- the Notes app ----
+
+function findAccount(Notes, name) {
+    if (name === "") {
+        return Notes.defaultAccount();
+    }
+
+    const names = Notes.accounts.name();
+    const index = names.findIndex(candidate => candidate.toLowerCase() === name.toLowerCase());
+
+    if (index < 0) {
+        throw new Error("Notes has no account named “" + name + "”. Its accounts: " + names.join(", ") + ".");
+    }
+
+    return Notes.accounts[index];
+}
+
+function findFolder(Notes, account, name, create) {
+    const names = account.folders.name();
+    const index = names.findIndex(candidate => candidate.toLowerCase() === name.toLowerCase());
+
+    if (index >= 0) {
+        return account.folders[index];
+    }
+
+    if (!create) {
+        throw new Error("The folder “" + name + "” does not exist, and create_missing is off.");
+    }
+
+    console.log("creating the folder " + name);
+    account.folders.push(Notes.Folder({ name: name }));
+
+    return account.folders.byName(name);
+}
+
+function createNote(Notes, folder, html) {
+    const note = Notes.Note({ body: html });
+    folder.notes.push(note);
+
+    return note;
+}
+
+// Notes takes the file as the data of a new attachment. Where the dictionary wants the location is not
+// certain, so the end of the attachments of the note is tried first, and then the note itself.
+function attach(Notes, note, path) {
+    const places = [() => note.attachments.end, () => note];
+    let failure;
+
+    for (const place of places) {
+        try {
+            Notes.make({ new: "attachment", at: place(), withData: Path(path) });
+            return;
+        } catch (error) {
+            failure = error;
+        }
+    }
+
+    throw failure;
+}
+
+// ---- the work ----
+
+function parseRequest(text) {
+    let request;
+
+    try {
+        request = JSON.parse(text);
+    } catch (error) {
+        throw new Error("The request is not valid JSON.");
+    }
+
+    if (!request || typeof request !== "object" || !request.entry || typeof request.entry !== "object") {
+        throw new Error("The request has no entry.");
+    }
+
+    return request;
+}
+
+// Returns the answer of the step, or throws the reason it failed.
+function perform(text) {
+    const request = parseRequest(text);
+    const entry = request.entry;
+    const args = request.args && typeof request.args === "object" ? request.args : {};
+    const folderName = textArgument(args, "folder", "Moodiy");
+    const accountName = textArgument(args, "account", "");
+    const createMissing = flagArgument(args, "create_missing", true);
+    const includeTags = flagArgument(args, "include_tags", true);
+    const attachFiles = flagArgument(args, "attach_files", true);
+
+    const { title, body } = titleOf(entry);
+    const files = attachFiles ? filesOf(entry) : [];
+
+    // An entry with nothing in it has nothing to add. One with only files gets the title "Untitled".
+    if (title === "" && files.length === 0) {
+        return { status: "skipped", message: "The entry has no title, no body and no files to add." };
+    }
+
+    const heading = title === "" ? "Untitled" : title;
+    const tagLine = includeTags ? hashtags(entry.tags) : "";
+    const html = noteHTML(heading, body, tagLine);
+
+    const Notes = Application("com.apple.Notes");
+    const account = step("Looking for the Notes account", () => findAccount(Notes, accountName));
+    const folder = step("Looking for the folder", () => findFolder(Notes, account, folderName, createMissing));
+    const note = step("Creating the note", () => createNote(Notes, folder, html));
+
+    let attached = 0;
+
+    files.forEach(file => {
+        if (!fileExists(file.path)) {
+            console.log("the file " + file.name + " is not there, it is left out");
+            return;
+        }
+
+        try {
+            attach(Notes, note, file.path);
+            attached += 1;
+        } catch (error) {
+            console.log("could not attach " + file.name + ": " + messageOf(error));
+        }
+    });
+
+    let noteID;
+
+    try {
+        noteID = note.id();
+    } catch (error) {
+        console.log("the id of the note is not known: " + messageOf(error));
+    }
+
+    const filesText = files.length > 0 ? " Attached " + attached + " of " + files.length + " files." : "";
+    const result = { message: "Added “" + shorten(heading, SHORT_LIMIT) + "” to the Notes folder “" + folderName + "”." + filesText };
+
+    if (typeof noteID === "string") {
+        result.output = noteID;
+    }
+
+    return result;
+}
+
+function run() {
+    let result;
+
+    try {
+        result = perform(readInput());
+    } catch (error) {
+        fail(messageOf(error));
+    }
+
+    answer(result);
+}

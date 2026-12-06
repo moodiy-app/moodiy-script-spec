@@ -1,0 +1,19 @@
+{
+  "id": "save-to-notes",
+  "name": "Save to Notes",
+  "version": "1.0",
+  "description": "Adds a saved entry as a note in a folder of the Notes app, with its tags and its files. One step, with the folder and the account as arguments.",
+  "detail": "detail.html",
+  "steps": [
+    {
+      "script": "apple-notes",
+      "args": [
+        { "name": "folder", "description": "The Notes folder to add the note to. It is created when it does not exist (see create_missing).", "type": "string", "default": "Moodiy" },
+        { "name": "account", "description": "The Notes account that has the folder, for example iCloud or On My Mac. Empty means the default account of Notes.", "type": "string" },
+        { "name": "create_missing", "description": "Create the folder when it does not exist. When off, a missing folder fails the step.", "type": "bool", "default": true },
+        { "name": "include_tags", "description": "Write the tags as #hashtags in the last line of the note.", "type": "bool", "default": true },
+        { "name": "attach_files", "description": "Attach the files of the entry to the note.", "type": "bool", "default": true }
+      ]
+    }
+  ]
+}

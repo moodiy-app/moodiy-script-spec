@@ -1,0 +1,11 @@
+{
+  "id": "apple-notes",
+  "name": "Import to Apple Notes",
+  "version": "1.0",
+  "description": "Adds the entry as a note in a folder of the Notes app: the title as a heading, then the body, the tags as hashtags, and the files attached. The folder and the account are arguments. It is written in JXA (JavaScript for Automation), so there is no AppleScript.",
+  "detail": "detail.html",
+  "entry": "apple-notes.jxa",
+  "sha256": {
+    "apple-notes.jxa": "fd252e51e41cc120d98c26ef38fd6a51256f4ad7dab5c25b607ba226d04bb9de"
+  }
+}

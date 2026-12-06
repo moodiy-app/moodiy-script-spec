@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Send by Mail</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 0; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p, ul { margin: 6px 0; }
+  code { font-family: ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, .18); padding: 1px 4px; border-radius: 4px; }
+  .warn { border-left: 3px solid #d8892f; padding: 4px 10px; background: rgba(216, 137, 47, .12); }
+</style>
+</head>
+<body>
+<p class="warn"><b>It sends your entry to other people.</b> Every time the flow runs, it mails the text of the entry, and its files, to the addresses you set. Until you set <code>to</code>, it sends nothing and fails.</p>
+
+<h2>What it does</h2>
+<p>A flow of one step that runs after you save an entry: <b>Send by Apple Mail</b> sends the entry with the Mail app. The title is the subject, the body and the tags are the text, and the files of the entry are attached.</p>
+
+<h2>Arguments</h2>
+<p>Set them on the step in Moodiy. Your values are kept when the flow is updated.</p>
+<ul>
+  <li><code>to</code>: who gets the mail, separated by commas or semicolons. <b>Required.</b></li>
+  <li><code>cc</code> and <code>bcc</code>: copies and blind copies.</li>
+  <li><code>sender</code>: an email address of one of your Mail accounts, or the name of an account. The default sender of Mail when it is empty.</li>
+  <li><code>subject</code>: the subject, <code>{title}</code> by default. <code>{date}</code> is the date of the entry.</li>
+  <li><code>send</code>: on sends the message (the default); off only opens it in Mail, unsent, so that you can look at it first.</li>
+  <li><code>attach_files</code>: attach the files of the entry (on by default). If one cannot be attached, nothing is sent.</li>
+  <li><code>include_tags</code>: write the tags as hashtags at the end of the text (on by default).</li>
+</ul>
+
+<h2>Before you use it</h2>
+<p>The first time, macOS asks whether the script may control Mail. Answer Allow. Try it once with <code>send</code> off. Read the page of the script for the rest.</p>
+<p>Installing the flow also installs the script, if you do not have it yet. It is a Unix script, so it runs outside Moodiy's sandbox.</p>
+</body>
+</html>

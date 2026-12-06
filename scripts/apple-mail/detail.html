@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Send by Apple Mail</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 0; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p, ul { margin: 6px 0; }
+  table { border-collapse: collapse; margin: 6px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 3px 14px 3px 0; }
+  code { font-family: ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, .18); padding: 1px 4px; border-radius: 4px; }
+  .warn { border-left: 3px solid #d8892f; padding: 4px 10px; background: rgba(216, 137, 47, .12); }
+</style>
+</head>
+<body>
+<p class="warn"><b>It sends your entry to other people.</b> Every time the flow runs, this step mails the text of the entry, and its files, to the addresses you set. Check the arguments before you let a flow run it when you save. With no <code>to</code> address it sends nothing and fails.</p>
+
+<h2>What it does</h2>
+<p>Sends the saved entry as an email with the Mail app. The title of the entry is the subject, the body is the text, and the tags come last as hashtags, for example <code>#work #good-mood</code>. The files of the entry are attached. The message is plain text.</p>
+<p>An entry with neither a title, a body nor a file is <i>skipped</i>.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>The Mail app with at least one account.</li>
+  <li>Permission for the script to control Mail. macOS asks for it the first time; answer Allow. If a step fails with "-1743" or "Not authorized", open System Settings, Privacy &amp; Security, Automation.</li>
+  <li>Nothing to install. The script is written in JXA (JavaScript for Automation) and run by <code>osascript -l JavaScript</code>. It contains no AppleScript.</li>
+</ul>
+
+<h2>Arguments</h2>
+<p>The flow <b>Send by Mail</b> declares them; set their values on its step in Moodiy.</p>
+<table>
+  <tr><td><code>to</code> (text)</td><td><b>Required.</b> Who gets the message, separated by commas or semicolons.</td></tr>
+  <tr><td><code>cc</code>, <code>bcc</code> (text)</td><td>Copies and blind copies, in the same form.</td></tr>
+  <tr><td><code>sender</code> (text)</td><td>An email address of one of your Mail accounts, or the name of an account. The default sender of Mail when it is not set. An address that no account has fails the step and lists the addresses that exist, because Mail would otherwise send from another account without saying so.</td></tr>
+  <tr><td><code>subject</code> (text)</td><td>The subject. <code>{title}</code> is the title of the entry and <code>{date}</code> its date, written as YYYY-MM-DD. <code>{title}</code> when it is not set.</td></tr>
+  <tr><td><code>send</code> (yes or no)</td><td>On sends the message. Off only opens it in a Mail window, unsent, so that you can look at it first. On when it is not set.</td></tr>
+  <tr><td><code>attach_files</code> (yes or no)</td><td>Attach the files of the entry. If one cannot be attached, nothing is sent. On when it is not set.</td></tr>
+  <tr><td><code>include_tags</code> (yes or no)</td><td>Write the tags at the end of the text. On when it is not set.</td></tr>
+</table>
+
+<h2>Good to know</h2>
+<ul>
+  <li>Mail takes the message and sends it in the background. If the mail server refuses it, Mail shows the problem, not Moodiy.</li>
+  <li>With files, the step waits a little before it goes on, a second plus a second for every megabyte (at most a minute), so that Mail has taken the files in. It also checks that the message holds all of them, and sends nothing if it does not.</li>
+  <li>Addresses are checked before Mail is asked to do anything. A name such as <code>Alex &lt;alex@example.com&gt;</code> is read as its address.</li>
+  <li>Every run sends a new message, so saving an entry again sends it again.</li>
+</ul>
+
+<h2>Files and programs</h2>
+<p>It reads the request that Moodiy sends and the copies of the attached files that the request names, and it writes no file. It talks to the Mail app through Apple events, using <code>osascript</code>.</p>
+<p class="warn"><b>Runs outside Moodiy's sandbox.</b> It is a Unix script, so it can do anything your account can do. This one only creates and sends a message and reads the files that the entry has. Read the file before you install it.</p>
+</body>
+</html>

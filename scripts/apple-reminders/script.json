@@ -1,0 +1,11 @@
+{
+  "id": "apple-reminders",
+  "name": "Import to Apple Reminders",
+  "version": "1.0",
+  "description": "Adds the entry to a list of the Reminders app: the title is the reminder, the body and the tags are its notes. It calls the reminders command-line tool (brew install keith/formulae/reminders-cli), so there is no AppleScript. Attachments are not imported.",
+  "detail": "detail.html",
+  "entry": "apple-reminders.sh",
+  "sha256": {
+    "apple-reminders.sh": "0aaa2135a449544a295d634866aff88c57cd4a36b3cf5c9c33f065e9b47a071f"
+  }
+}

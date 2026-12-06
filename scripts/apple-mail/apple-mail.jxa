@@ -1,0 +1,420 @@
+#!/usr/bin/osascript -l JavaScript
+//
+// Moodiy Script Protocol v1: sends the entry with the Mail app.
+//
+// This is JXA (JavaScript for Automation), which macOS runs with `osascript -l JavaScript`; there is
+// no AppleScript in it. The request arrives as JSON on stdin and the answer leaves as one envelope on
+// stdout. console.log writes a line into the run log (stderr). Mail is not contacted before the
+// request, the arguments, the addresses and the files have been checked.
+//
+// The title of the entry is the subject (or a template of it), the body is the text of the message,
+// and the tags come last as #hashtags. The files of the entry are attached; if one cannot be attached,
+// nothing is sent. The step sends the message, or, with send switched off, leaves it open in a Mail
+// window, unsent, for you to look at.
+//
+// Arguments of the step (the flow "Send by Mail" declares them):
+//   to            who gets the message, separated by commas or semicolons; required
+//   cc, bcc       the same for the copies
+//   sender        an email address of a Mail account, or the name of an account; the default
+//                 sender of Mail when it is not given
+//   subject       the subject, where {title} and {date} are replaced; "{title}" when it is not given
+//   send          true (the default) sends the message; false only opens it in Mail
+//   attach_files  attach the files of the entry; true when it is not given
+//   include_tags  write the tags as #hashtags at the end of the text; true when it is not given
+
+ObjC.import("Foundation");
+ObjC.import("stdlib");
+
+const TITLE_LIMIT = 100;
+const SHORT_LIMIT = 60;
+// A file is given at most this long to show up in the message, and a big one up to a minute to be taken in.
+const CHECK_SECONDS = 10;
+const SETTLE_LIMIT = 60;
+
+// ---- the request, the answer and the exit status ----
+
+function readInput() {
+    const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+    return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || "";
+}
+
+function writeOutput(text) {
+    $.NSFileHandle.fileHandleWithStandardOutput.writeData($(text + "\n").dataUsingEncoding($.NSUTF8StringEncoding));
+}
+
+function exitWith(status) {
+    $.exit(status);
+}
+
+function fileExists(path) {
+    return $.NSFileManager.defaultManager.fileExistsAtPath(path);
+}
+
+// The size of a file in bytes, or 0 when it cannot be read.
+function fileSize(path) {
+    try {
+        const attributes = $.NSFileManager.defaultManager.attributesOfItemAtPathError(path, $());
+        return Number(ObjC.unwrap(attributes.objectForKey("NSFileSize"))) || 0;
+    } catch (error) {
+        return 0;
+    }
+}
+
+function pause(seconds) {
+    $.NSThread.sleepForTimeInterval(seconds);
+}
+
+function answer(fields) {
+    writeOutput(JSON.stringify(Object.assign({ protocol: 1 }, fields)));
+}
+
+// Ends the step with an error: the reason goes into the run log and, for the notification, into the envelope.
+function fail(message) {
+    console.log(message);
+    answer({ status: "error", message: message });
+    exitWith(1);
+}
+
+// ---- what the entry and the arguments say ----
+
+function messageOf(error) {
+    return String(error && error.message ? error.message : error).replace(/^(Error: )+/, "").trim();
+}
+
+// Runs one part of the work. An error comes out with the name of that part, and a refused Apple event
+// (-1743, "not authorized") with the way out.
+function step(label, work) {
+    try {
+        return work();
+    } catch (error) {
+        const text = messageOf(error);
+        const hint = /\(-1743\)/.test(text) ? " Allow it in System Settings > Privacy & Security > Automation, then run the flow again." : "";
+        throw new Error(label + " failed: " + text + hint);
+    }
+}
+
+function textArgument(args, name, fallback) {
+    const value = args[name];
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+}
+
+function flagArgument(args, name, fallback) {
+    return typeof args[name] === "boolean" ? args[name] : fallback;
+}
+
+function shorten(text, limit) {
+    const letters = Array.from(text);
+    return letters.length > limit ? letters.slice(0, limit).join("") + "…" : text;
+}
+
+// The title of the entry or, without one, the first line of its body (cut when it is long).
+function titleOf(entry) {
+    const given = typeof entry.title === "string" ? entry.title.replace(/[\r\n]+/g, " ").trim() : "";
+
+    if (given !== "") {
+        return given;
+    }
+
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const first = content.split(/\r?\n/).map(line => line.trim()).find(line => line !== "");
+
+    return first === undefined ? "" : shorten(first, TITLE_LIMIT);
+}
+
+// The tags as hashtags: spaces become hyphens, a leading # is dropped, empty tags are left out.
+function hashtags(tags) {
+    if (!Array.isArray(tags)) {
+        return "";
+    }
+
+    return tags
+        .map(tag => String(tag).trim().replace(/^#+/, "").replace(/\s+/g, "-"))
+        .filter(tag => tag !== "")
+        .map(tag => "#" + tag)
+        .join(" ");
+}
+
+function filesOf(entry) {
+    const list = Array.isArray(entry.attachments) ? entry.attachments : [];
+
+    return list
+        .filter(item => item && typeof item.path === "string" && item.path !== "")
+        .map(item => ({ path: item.path, name: typeof item.name === "string" && item.name !== "" ? item.name : item.path.split("/").pop() }));
+}
+
+// The subject from its template, in one pass, so a {date} that a title happens to hold stays as it is.
+// A function does the replacing, so a $ in a title is only a $.
+function subjectFrom(template, title, date) {
+    return template
+        .replace(/\{(title|date)\}/g, (match, name) => (name === "title" ? title : date))
+        .replace(/[\r\n]+/g, " ")
+        .trim();
+}
+
+// The address inside "Name <address>", or the text itself.
+function bareAddress(text) {
+    const inside = text.match(/<([^<>]*)>\s*$/);
+    return (inside ? inside[1] : text).trim();
+}
+
+function isAddress(text) {
+    return /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+$/.test(text);
+}
+
+// The addresses of an argument that lists them, separated by commas, semicolons or line breaks.
+function addressesOf(text, argument) {
+    const found = [];
+
+    text.split(/[,;\n]+/).map(item => item.trim()).filter(item => item !== "").forEach(item => {
+        const address = bareAddress(item);
+
+        if (!isAddress(address)) {
+            throw new Error("“" + item + "” in the " + argument + " argument is not an email address.");
+        }
+
+        if (!found.some(known => known.toLowerCase() === address.toLowerCase())) {
+            found.push(address);
+        }
+    });
+
+    return found;
+}
+
+// The sender as Mail reads it. A name with a comma or another special character is quoted, or Mail
+// could take "Last, First <address>" for two people and fall back to its default sender.
+function senderText(fullName, address) {
+    if (!fullName) {
+        return address;
+    }
+
+    const name = /[",;:<>@()[\]\\]/.test(fullName) ? "\"" + fullName.replace(/[\\"]/g, "\\$&") + "\"" : fullName;
+    return name + " <" + address + ">";
+}
+
+// ---- the Mail app ----
+
+// The text for the sender of Mail. The address, or the name of an account, has to belong to an account
+// of Mail: Mail would otherwise send from another account without saying so.
+function resolveSender(Mail, wanted) {
+    const names = Mail.accounts.name();
+    const fullNames = Mail.accounts.fullName();
+    const addressLists = Mail.accounts.emailAddresses().map(list => [].concat(list || []));
+    const address = bareAddress(wanted).toLowerCase();
+
+    for (let index = 0; index < names.length; index++) {
+        const found = addressLists[index].find(candidate => candidate.toLowerCase() === address);
+
+        if (found !== undefined) {
+            return senderText(fullNames[index], found);
+        }
+    }
+
+    const byName = names.findIndex(name => name.toLowerCase() === wanted.toLowerCase());
+
+    if (byName >= 0 && addressLists[byName].length > 0) {
+        return senderText(fullNames[byName], addressLists[byName][0]);
+    }
+
+    const known = [].concat(...addressLists);
+    throw new Error("No Mail account has the sender “" + wanted + "”. " + (known.length > 0 ? "The senders of Mail: " + known.join(", ") + "." : "Mail has no account with an address."));
+}
+
+// Throws an unsent message away.
+function discard(message) {
+    try {
+        message.close({ saving: "no" });
+    } catch (error) {
+        console.log("the unsent message could not be closed: " + messageOf(error));
+    }
+}
+
+// Makes the message and its recipients. If a recipient cannot be added, the message that was made is thrown away.
+function createMessage(Mail, properties, recipients) {
+    const message = Mail.OutgoingMessage(properties);
+    Mail.outgoingMessages.push(message);
+
+    try {
+        recipients.to.forEach(address => message.toRecipients.push(Mail.ToRecipient({ address: address })));
+        recipients.cc.forEach(address => message.ccRecipients.push(Mail.CcRecipient({ address: address })));
+        recipients.bcc.forEach(address => message.bccRecipients.push(Mail.BccRecipient({ address: address })));
+    } catch (error) {
+        discard(message);
+        throw error;
+    }
+
+    return message;
+}
+
+// How many files the text of the message holds, or undefined when Mail does not say.
+function attachedCount(message) {
+    try {
+        const count = message.content.attachments().length;
+        return typeof count === "number" ? count : undefined;
+    } catch (error) {
+        return undefined;
+    }
+}
+
+// Mail takes a file as an attachment inside the text of the message. Which way the dictionary wants it
+// is not certain, so the element is tried first, and then the make command at the end of the text. A
+// file that is in the message in spite of an error is not added a second time.
+function attach(Mail, message, path) {
+    const before = attachedCount(message);
+    const ways = [
+        () => message.content.attachments.push(Mail.Attachment({ fileName: Path(path) })),
+        () => Mail.make({ new: "attachment", withProperties: { fileName: Path(path) }, at: message.content.paragraphs.end })
+    ];
+    let failure;
+
+    for (const way of ways) {
+        try {
+            way();
+            return;
+        } catch (error) {
+            failure = error;
+            const now = attachedCount(message);
+
+            if (before !== undefined && now !== undefined && now > before) {
+                return;
+            }
+        }
+    }
+
+    throw failure;
+}
+
+// Waits until the message holds all the files that were attached, so that nothing goes out without
+// one. A count that Mail does not give is not held against it: the check is then skipped.
+function waitForFiles(message, wanted) {
+    let count = attachedCount(message);
+
+    for (let waited = 0; count !== undefined && count < wanted && waited < CHECK_SECONDS; waited += 0.5) {
+        pause(0.5);
+        count = attachedCount(message);
+    }
+
+    if (count !== undefined && count < wanted) {
+        throw new Error("Mail has taken only " + count + " of " + wanted + " files, so the message was dropped.");
+    }
+}
+
+// How long Mail is given to take the files in before the message goes, or before this script ends and
+// Moodiy removes its copies of them: a second, and a second for every megabyte, up to a minute.
+function settleSeconds(files) {
+    const megabytes = files.reduce((sum, file) => sum + fileSize(file.path), 0) / 1048576;
+    return Math.min(SETTLE_LIMIT, 1 + megabytes);
+}
+
+// ---- the work ----
+
+function parseRequest(text) {
+    let request;
+
+    try {
+        request = JSON.parse(text);
+    } catch (error) {
+        throw new Error("The request is not valid JSON.");
+    }
+
+    if (!request || typeof request !== "object" || !request.entry || typeof request.entry !== "object") {
+        throw new Error("The request has no entry.");
+    }
+
+    return request;
+}
+
+// Returns the answer of the step, or throws the reason it failed.
+function perform(text) {
+    const request = parseRequest(text);
+    const entry = request.entry;
+    const args = request.args && typeof request.args === "object" ? request.args : {};
+    const send = flagArgument(args, "send", true);
+    const attachFiles = flagArgument(args, "attach_files", true);
+    const includeTags = flagArgument(args, "include_tags", true);
+    const wantedSender = textArgument(args, "sender", "");
+
+    const recipients = {
+        to: addressesOf(textArgument(args, "to", ""), "to"),
+        cc: addressesOf(textArgument(args, "cc", ""), "cc"),
+        bcc: addressesOf(textArgument(args, "bcc", ""), "bcc")
+    };
+
+    if (recipients.to.length === 0) {
+        throw new Error("There is no recipient. Set the to argument of this step in Moodiy (Script > Flow...).");
+    }
+
+    const title = titleOf(entry);
+    const body = typeof entry.content === "string" ? entry.content : "";
+    const files = attachFiles ? filesOf(entry) : [];
+
+    // An entry with nothing in it has nothing to send.
+    if (title === "" && body.trim() === "" && files.length === 0) {
+        return { status: "skipped", message: "The entry has no title, no body and no files to send." };
+    }
+
+    const heading = title === "" ? "Untitled" : title;
+    const date = typeof entry.date === "string" ? entry.date.slice(0, 10) : "";
+    const subject = subjectFrom(textArgument(args, "subject", "{title}"), heading, date) || heading;
+    const tagLine = includeTags ? hashtags(entry.tags) : "";
+    const bodyText = [body, tagLine].filter(part => part !== "").join("\n\n");
+
+    // Nothing is made without a file that was asked for.
+    files.forEach(file => {
+        if (!fileExists(file.path)) {
+            throw new Error("The file " + file.name + " is not there, so no message was made.");
+        }
+    });
+
+    const Mail = Application("com.apple.mail");
+    const properties = { subject: subject, content: bodyText + "\n\n" };
+
+    if (wantedSender !== "") {
+        properties.sender = step("Looking for the sender", () => resolveSender(Mail, wantedSender));
+    }
+
+    const outgoing = step("Creating the message", () => createMessage(Mail, properties, recipients));
+
+    try {
+        files.forEach(file => step("Attaching " + file.name, () => attach(Mail, outgoing, file.path)));
+
+        if (files.length > 0) {
+            // Mail is not always done with a file when the command returns, so it is checked that the
+            // files are in the message, and a big one is given time.
+            step("Checking the files", () => waitForFiles(outgoing, files.length));
+            pause(settleSeconds(files));
+        }
+
+        if (send) {
+            if (step("Sending the message", () => outgoing.send()) === false) {
+                throw new Error("Mail did not send the message.");
+            }
+        } else {
+            step("Opening the message", () => {
+                outgoing.visible = true;
+                Mail.activate();
+            });
+        }
+    } catch (error) {
+        discard(outgoing);
+        throw error;
+    }
+
+    const first = recipients.to[0];
+    const who = recipients.to.length > 1 ? first + " and " + (recipients.to.length - 1) + " more" : first;
+    const what = "“" + shorten(heading, SHORT_LIMIT) + "”";
+    const filesText = files.length > 0 ? " with " + files.length + (files.length === 1 ? " file" : " files") : "";
+
+    return { message: send ? "Sent " + what + filesText + " to " + who + "." : "Opened " + what + filesText + " in Mail for " + who + ", not sent." };
+}
+
+function run() {
+    let result;
+
+    try {
+        result = perform(readInput());
+    } catch (error) {
+        fail(messageOf(error));
+    }
+
+    answer(result);
+}

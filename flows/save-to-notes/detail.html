@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Save to Notes</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 0; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p, ul { margin: 6px 0; }
+  code { font-family: ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, .18); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h2>What it does</h2>
+<p>A flow of one step that runs after you save an entry: <b>Import to Apple Notes</b> adds the entry as a note in a folder of the Notes app. The title is the heading of the note, then come the body and the tags, and the files of the entry are attached.</p>
+
+<h2>Arguments</h2>
+<p>Set them on the step in Moodiy. Your values are kept when the flow is updated.</p>
+<ul>
+  <li><code>folder</code>: the folder to add the note to, <code>Moodiy</code> by default. It is created when it does not exist.</li>
+  <li><code>account</code>: the Notes account that has the folder, for example <code>iCloud</code> or <code>On My Mac</code>. The default account of Notes when it is empty.</li>
+  <li><code>create_missing</code>: create a missing folder (on by default). When it is off, a missing folder fails the step.</li>
+  <li><code>include_tags</code>: write the tags as hashtags in the note (on by default).</li>
+  <li><code>attach_files</code>: attach the files of the entry (on by default).</li>
+</ul>
+
+<h2>Before you use it</h2>
+<p>The first time, macOS asks whether the script may control Notes. Answer Allow. Read the page of the script for the rest.</p>
+<p>Installing the flow also installs the script, if you do not have it yet. It is a Unix script, so it runs outside Moodiy's sandbox.</p>
+</body>
+</html>

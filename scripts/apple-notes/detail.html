@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import to Apple Notes</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 0; }
+  h2 { font-size: 16px; margin: 16px 0 6px; }
+  p, ul { margin: 6px 0; }
+  table { border-collapse: collapse; margin: 6px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 3px 14px 3px 0; }
+  code { font-family: ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, .18); padding: 1px 4px; border-radius: 4px; }
+  .warn { border-left: 3px solid #d8892f; padding: 4px 10px; background: rgba(216, 137, 47, .12); }
+</style>
+</head>
+<body>
+<h2>What it does</h2>
+<p>Adds the saved entry as a new note in a folder of the Notes app. The title of the entry is the first line of the note, as a heading. Then come the body, and last the tags as hashtags, for example <code>#work #good-mood</code>. The files of the entry are attached to the note. An entry without a title uses the first line of its body as the title; an entry with only files is called <i>Untitled</i>.</p>
+<p>An entry with neither a title, a body nor a file is <i>skipped</i>.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>Permission for the script to control Notes. macOS asks for it the first time; answer Allow. If a step fails with "-1743" or "Not authorized", open System Settings, Privacy &amp; Security, Automation.</li>
+  <li>Nothing to install. The script is written in JXA (JavaScript for Automation) and run by <code>osascript -l JavaScript</code>. It contains no AppleScript.</li>
+</ul>
+
+<h2>Arguments</h2>
+<p>The flow <b>Save to Notes</b> declares them; set their values on its step in Moodiy. All are optional.</p>
+<table>
+  <tr><td><code>folder</code> (text)</td><td>The folder to add the note to. <code>Moodiy</code> when it is not set.</td></tr>
+  <tr><td><code>account</code> (text)</td><td>The Notes account that has the folder, for example <code>iCloud</code> or <code>On My Mac</code>. The default account of Notes when it is not set.</td></tr>
+  <tr><td><code>create_missing</code> (yes or no)</td><td>Create the folder when it does not exist. On when it is not set. When it is off, a missing folder fails the step.</td></tr>
+  <tr><td><code>include_tags</code> (yes or no)</td><td>Write the tags into the note. On when it is not set.</td></tr>
+  <tr><td><code>attach_files</code> (yes or no)</td><td>Attach the files of the entry. On when it is not set.</td></tr>
+</table>
+
+<h2>Good to know</h2>
+<ul>
+  <li>The tags are plain text. Notes gives a program no way to set its own tags, so they may not become tags of Notes.</li>
+  <li>A file that Notes does not take is left out and the note is made anyway. The message of the step says how many files were attached, for example "Attached 1 of 2 files". Where a file lands inside the note is up to Notes.</li>
+  <li>Every run adds a new note, so saving an entry again adds another one.</li>
+</ul>
+
+<h2>Files and programs</h2>
+<p>It reads the request that Moodiy sends and the copies of the attached files that the request names, and it writes no file. It talks to the Notes app through Apple events, using <code>osascript</code>.</p>
+<p class="warn"><b>Runs outside Moodiy's sandbox.</b> It is a Unix script, so it can do anything your account can do. This one only creates a note and reads the files that the entry has. Read the file before you install it.</p>
+</body>
+</html>

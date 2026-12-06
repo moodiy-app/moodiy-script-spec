@@ -1,0 +1,11 @@
+{
+  "id": "apple-mail",
+  "name": "Send by Apple Mail",
+  "version": "1.0",
+  "description": "Sends the entry with the Mail app: the title is the subject, the body and the tags are the text, and the files are attached. The sender, the recipients and whether to send or only open the message are arguments. It is written in JXA (JavaScript for Automation), so there is no AppleScript.",
+  "detail": "detail.html",
+  "entry": "apple-mail.jxa",
+  "sha256": {
+    "apple-mail.jxa": "4a87dd6d759158b89588dcd4a120bccc26689a9179f22bf857e5859f49d38bf8"
+  }
+}

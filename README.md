@@ -40,7 +40,13 @@ Examples in this repository:
 | `scripts/tags` | JavaScript | Answers with an envelope; reads the optional argument `limit`; detail page and checksum. |
 | `scripts/word-count` | JavaScript | Uses the output of the previous step; reads the optional argument `show_files`; detail page and checksum. |
 | `scripts/entry-stats` | Unix (bash) | Has an extra file (`lib/json.sh`), a detail page and checksums. |
+| `scripts/apple-reminders` | Unix (bash) | Adds the entry to a list of the Reminders app by calling the `reminders` tool (`brew install keith/formulae/reminders-cli`). Arguments: `list`, `source`, `create_missing`, `include_tags`. |
+| `scripts/apple-notes` | Unix (JXA) | Adds the entry as a note in a folder of the Notes app, with its tags and files. JavaScript for Automation (`#!/usr/bin/osascript -l JavaScript`), no AppleScript. Arguments: `folder`, `account`, `create_missing`, `include_tags`, `attach_files`. |
+| `scripts/apple-mail` | Unix (JXA) | Sends the entry with the Mail app: sender, recipients, subject and files. **It sends mail**, and fails until `to` is set. Arguments: `to`, `cc`, `bcc`, `sender`, `subject`, `send`, `attach_files`, `include_tags`. |
 | `flows/tags-and-count` | Flow | Runs `tags`, then `word-count`, and declares an argument for each step. |
+| `flows/save-to-reminders`, `flows/save-to-notes`, `flows/send-by-mail` | Flow | One step each, for the three scripts above. A script cannot declare arguments, only a flow step can, so these flows are where the list, the folder, the sender and the recipients are set in Moodiy. |
+
+The `apple-*` scripts control other apps of the Mac. macOS asks for permission the first time one runs, and the detail page of each script says what it needs. The two JXA scripts are `.jxa` files, not `.js`: a `.js` entry would be run inside Moodiy, with no access to other apps.
 
 
 

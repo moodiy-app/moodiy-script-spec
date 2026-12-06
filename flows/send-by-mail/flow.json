@@ -1,0 +1,22 @@
+{
+  "id": "send-by-mail",
+  "name": "Send by Mail",
+  "version": "1.0",
+  "description": "Sends a saved entry with the Mail app: the title is the subject, the body and the tags are the text, and the files are attached. One step, with the sender and the recipients as arguments. It sends nothing, and fails, until you set the to argument.",
+  "detail": "detail.html",
+  "steps": [
+    {
+      "script": "apple-mail",
+      "args": [
+        { "name": "to", "description": "Who gets the mail, separated by commas or semicolons. Required: the step fails until it is set.", "type": "string" },
+        { "name": "cc", "description": "Copies, separated by commas or semicolons.", "type": "string" },
+        { "name": "bcc", "description": "Blind copies, separated by commas or semicolons.", "type": "string" },
+        { "name": "sender", "description": "An email address of one of your Mail accounts, or the name of an account. Empty means the default sender of Mail.", "type": "string" },
+        { "name": "subject", "description": "The subject. {title} is the title of the entry and {date} its date (YYYY-MM-DD).", "type": "string", "default": "{title}" },
+        { "name": "send", "description": "On sends the message. Off only opens it in a Mail window, unsent, so that you can look at it first.", "type": "bool", "default": true },
+        { "name": "attach_files", "description": "Attach the files of the entry to the message. If one cannot be attached, nothing is sent.", "type": "bool", "default": true },
+        { "name": "include_tags", "description": "Write the tags as #hashtags at the end of the text.", "type": "bool", "default": true }
+      ]
+    }
+  ]
+}
